@@ -1,0 +1,124 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Loopfield • MIDI studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101115;color:#f5f5fa;font:15px system-ui}main{max-width:1180px;margin:auto;padding:3vw}header,.row,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{padding-bottom:28px}strong{font-size:24px;letter-spacing:-1px}small,label,footer{color:#aaaeba;font-size:13px}b{font-weight:600}.end{margin-left:auto}button,select,input,a{background:#292c34;border:1px solid #393d47;border-radius:9px;color:inherit;padding:12px;font:600 14px system-ui;cursor:pointer;text-decoration:none}button:hover,a:hover,select:hover{border-color:#affada}button:disabled{opacity:.4;cursor:default}.green{background:#a2f6c9;color:#10271f;border-color:transparent}section,article,aside{background:#1b1d23;border:1px solid #30333b;border-radius:16px;padding:20px}section{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr 1fr 1.6fr;gap:14px}select,input{display:block;width:100%;margin-top:7px}h2{font-size:17px;margin:0 0 16px}#chords{display:flex;gap:6px;margin:14px 0 22px}#chords label{flex:1}#chords select{background:#20252a;color:#abefcf;margin:0;text-align:center} .studio{display:grid;grid-template-columns:230px 1fr;gap:16px}aside button{display:flex;width:100%;align-items:center;margin:8px 0;gap:10px;padding:15px}i{width:9px;height:9px;background:var(--c);border-radius:50%}.active{border-color:var(--c);background:color-mix(in srgb,var(--c) 10%,#202226)}article{min-width:0}canvas{width:100%;height:280px;display:block;margin:18px 0;border-radius:9px}footer{margin-top:20px;line-height:1.6}#title{font-size:20px}#drag{cursor:grab;border-style:dashed}svg{color:#a2f6c9}#scope{width:auto;margin:0} @media(max-width:820px){section{grid-template-columns:repeat(3,1fr)}.studio{grid-template-columns:1fr}aside button{width:auto;display:inline-flex;margin:3px;padding:10px}#chords{display:grid;grid-template-columns:repeat(4,1fr)}article,aside,section{padding:12px}header small{display:none}}
+</style>
+<main><header><svg width="38" height="38" viewBox="0 0 38 38" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M4 16v7M11 9v20M18 4v30M25 12v14M32 16v6"/></svg><strong>Loopfield</strong><small>MIDI loop studio</small><button class=end id=undo>↶ Undo</button><button id=all>↓ Export all</button></header>
+<section id=settings></section>
+<div id=chords></div>
+<div class=studio><aside><h2>Instruments</h2><div id=tracks></div><small>Choose a part to generate or edit. Filled dots mark existing parts.</small></aside>
+<article><div class=row><b id=title></b><small id=count></small><button class=end id=remove>Clear</button><button class=green id=gen>Generate</button></div>
+<canvas id=roll aria-label="Piano roll of selected instrument"></canvas>
+<div class=row><button id=play class=green>▶ Play</button><select aria-label="Playback mode" id=scope><option>All parts</option><option>Solo</option></select><a class=end id=drag draggable=true>⠿ Drag MIDI</a><button id=save>↓ Export MIDI</button></div></article></div>
+<footer><span id=status></span><a class=end href=https://buymeacoffee.com/justjohnpaul target=_blank rel=noopener style=background:#ffdd55;color:#171717>☕ Buy me a coffee</a><button id=fresh>New session</button></footer>
+<small>Changing key, scale or chords updates every part. Genre sets the tempo and rhythm for future generations. If your DAW rejects a drag, import the downloaded .mid file.</small>
+</main><script>
+const $=id=>document.getElementById(id), names=['Piano','Bass','Lead','Arpeggio','Pad'],colors=['#a2f6c9','#beabff','#ffae83','#80caff','#ff9ebe'],keys='C C# D Eb E F F# G Ab A Bb B'.split(' '),genres=['Lo-fi','House','Trap','Synthwave','Pop'],patterns=[[0,5,3,4],[0,4,5,3],[0,3,5,4],[5,3,0,4]],defaults=()=>({genre:0,key:9,scale:0,bars:4,bpm:84,prog:0,degrees:[...patterns[0]],parts:[null,null,null,null,null],sel:null})
+let s=defaults(),historyList=[],saved=true,url,ctx,bus,start,timer,next,playing=false
+try{s=JSON.parse(localStorage.loopfield1||'null')||s}catch{}
+function generate(){
+let i=s.sel,g=s.genre,a=[],pick=x=>x[Math.floor(Math.random()*x.length)],templates=[
+[[0,7,12],[0,6,10],[0,10]],[[2,6,10,14],[0,6,10,14],[2,6,10]],[[0,10],[0,6,14],[0,7,12,15]],[[0,4,8,12],[0,3,6,10,12],[0,8,12]],[[0,6,12],[0,4,10],[0,8]]]
+let rhythm=pick(templates[g]),order=pick([[0,1,2,3],[0,2,1,2],[3,2,1,0]]),mel=Array.from({length:8},()=>pick([0,1,1,2,3]))
+for(let bar=0;bar<8;bar++){
+let hits=[rhythm, g===1?[2,6,10,14]:g===3?[0,2,4,6,8,10,12,14]:[0,...rhythm.filter(x=>x>0)],pick([[0,3,6,10,12],[2,4,7,10,14],[0,6,8,12]]),Array.from({length:g===0?8:16},(_,j)=>j*(g===0?2:1)),[0]][i]
+hits.forEach((t,j)=>{
+let gap=(hits[j+1]??16)-t,add=(tone,len)=>a.push([bar*16+t,tone,len,Math.floor(72+Math.random()*20+(t%4?0:9))])
+if(i===0||i===4){for(let k=0;k<(g===0||i===4?4:3);k++)add(k,i===4?15.95:gap*pick([.55,.9,.78]))}
+else if(i===1)add(j?pick([0,0,2,3]):0,gap*(g===2?.96:.76))
+else if(i===2)add(bar%4===3&&j===hits.length-1?0:mel[j],gap*.8)
+else add(order[j%4],gap*.86)
+})}
+s.parts[i]=a
+}
+
+function chord(b){let scale=s.scale?[0,2,4,5,7,9,11]:[0,2,3,5,7,8,10],d=s.degrees[b%4],n=k=>scale[(d+k)%7]+12*Math.floor((d+k)/7),r=n(0),root=(s.key+r)%12,third=n(2)-r,fifth=n(4)-r
+return [keys[root]+(fifth===6?'°':third===3?'m':''),root,third,fifth,n(6)-r]}
+function notes(i){return (s.parts[i]||[]).filter(x=>x[0]<16*s.bars).map(([t,k,l,v])=>{
+let [,r,m,f,h]=chord(t>>4),base=[48,36,60,60,48][i]+r
+if(i===1&&r>7)base-=12
+return [t,base+[0,m,f,(i===4||i===0)?h:12][k],l,v]})}
+function edit(fn,live=false){if(!live)stop();historyList.push(JSON.stringify(s));if(historyList.length>40)historyList.shift();fn();if(playing)refreshEvents();render()}
+function options(list,val){return list.map((x,j)=>'<option value="'+j+'" '+(j===val?'selected':'')+'>'+x+'</option>').join('')}
+function render(){
+try{localStorage.loopfield1=JSON.stringify(s)}catch{saved=false}
+$('status').textContent='●  '+(saved?'Saved in this browser':'Session only')+'   /   4⁄4   /   '+s.parts.filter(Boolean).length+' parts'
+$('settings').innerHTML=''
+for(let [id,label,list] of [['genre','Genre',genres],['key','Key',keys],['scale','Scale',['Minor','Major']],['bpm','BPM'],['bars','Bars',[2,4,8]],['prog','Progression',['1 · 6 · 4 · 5','1 · 5 · 6 · 4','1 · 4 · 6 · 5','6 · 4 · 1 · 5','Custom']]]){
+let el=document.createElement('label');el.innerHTML=label+(list?'<select>'+options(list,id==='bars'?list.indexOf(s.bars):s[id])+'</select>':'<input type=number min=40 max=240 value='+s.bpm+'>');$('settings').append(el)
+el.lastChild.onchange=e=>edit(()=>{let v=+e.target.value;s[id]=id==='bars'?list[v]:id==='bpm'?Math.min(240,Math.max(40,Math.round(v))):v;if(id==='genre')s.bpm=[84,124,144,108,112][v];if(id==='prog'&&v<4)s.degrees=[...patterns[v]]})
+}
+$('chords').innerHTML=''
+for(let b=0;b<Math.min(4,s.bars);b++){let el=document.createElement('select'),old=s.degrees[b];el.ariaLabel='Chord '+(b+1);el.innerHTML=options(Array.from({length:7},(_,j)=>{s.degrees[b]=j;return chord(b)[0]}),old);s.degrees[b]=old;el.onchange=()=>edit(()=>{s.degrees[b]=+el.value;s.prog=4});$('chords').append(el)}
+$('tracks').innerHTML=''
+names.forEach((n,i)=>{let el=document.createElement('button');el.style.setProperty('--c',colors[i]);el.className=i===s.sel?'active':'';el.innerHTML='<i style="opacity:'+(s.parts[i]?1:.18)+'"></i>'+n+'<small class=end>'+(s.parts[i]?notes(i).length:'+')+'</small>';el.onclick=()=>{if(i===s.sel)return
+let solo=playing&&$('scope').selectedIndex
+if(solo)fadeSelected()
+s.sel=i
+if(solo)refreshEvents()
+render()};$('tracks').append(el)})
+let i=s.sel,on=!!s.parts[i];$('gen').disabled=i===null;$('title').textContent=names[i]??'Choose an instrument';$('title').style.color=colors[i]??'inherit';$('count').textContent=notes(i).length+' notes';$('gen').textContent=on?'↻ Regenerate':'+ Generate'
+$('undo').disabled=!historyList.length;$('save').disabled=$('remove').disabled=!on;$('all').disabled=!s.parts.some(Boolean);$('play').disabled=!playing&&($('scope').selectedIndex?!on:$('all').disabled)
+URL.revokeObjectURL(url);$('drag').hidden=!on;if(on){url=midi([i]);$('drag').href=url;$('drag').download=file(names[i])}draw()
+}
+function draw(pos){
+let c=$('roll'),w=c.clientWidth,h=280,x=c.getContext('2d'),a=notes(s.sel),lo=Math.min(...a.map(n=>n[1]))-2,rows=Math.max(14,Math.max(...a.map(n=>n[1]))-lo+3),dy=252/rows,dx=(w-36)/(16*s.bars)
+c.width=w*2;c.height=h*2;x.scale(2,2);x.fillStyle='#101216';x.fillRect(0,0,w,h);x.font='11px system-ui'
+if(!a.length){x.fillStyle='#aaaeba';x.textAlign='center';x.fillText(s.sel===null?'Select any instrument to start':'Generate '+names[s.sel]+' to '+(s.parts.some(Boolean)?'join':'start')+' the loop',w/2,145);return}
+for(let j=0;j<rows;j++){let p=lo+j,y=h-(j+1)*dy;x.fillStyle=keys[p%12].length>1?'#15171d':'#1b1e25';x.fillRect(36,y,w,dy-1);if(p%12===0||dy>14){x.fillStyle='#989eac';x.fillText(keys[p%12]+(Math.floor(p/12)-1),6,y+dy*.75)}}
+for(let j=0;j<16*s.bars;j++){let xx=36+j*dx;x.fillStyle=j%16?j%4?'#ffffff08':'#ffffff16':'#ffffff40';x.fillRect(xx,28,1,252);if(!(j%16)){x.fillStyle='#bbbfc8';x.fillText(chord(j/16)[0],xx+3,18)}}
+x.fillStyle=colors[s.sel];for(let [t,p,l] of a){x.beginPath();x.roundRect(36+t*dx,h-(p-lo+1)*dy+1,Math.max(2,l*dx-1),dy-2,2);x.fill()}
+if(pos!=null){x.fillStyle='white';x.fillRect(36+pos*dx,0,2,h)}
+}
+const parts=()=>names.map((_,i)=>i).filter(i=>s.parts[i]),file=n=>'Loopfield-'+n+'-'+keys[s.key]+(s.scale?'maj':'min')+'-'+s.bpm+'.mid'
+function midi(ids){
+const word=n=>[n>>8&255,n&255],str=t=>Array.from(t,c=>c.charCodeAt(0)),vl=n=>{let a=[n&127];while(n>>=7)a.unshift(128|(n&127));return a}
+let bytes=[...str('MThd'),0,0,0,6,0,1,...word(ids.length+1),1,224],end=s.bars*1920
+function track(events){let last=0,b=[];for(let [t,...data] of events.sort((a,b)=>a[0]-b[0])){b.push(...vl(t-last),...data);last=t}b.push(...vl(end-last),255,47,0);bytes.push(...str('MTrk'),...word(b.length>>16),...word(b.length),...b)}
+let us=Math.round(6e7/s.bpm);track([[0,255,81,3,us>>16,...word(us)],[0,255,88,4,4,2,24,8]])
+for(let i of ids){let e=[[0,255,3,names[i].length,...str(names[i])],[0,192+i,[0,33,80,10,89][i]]];for(let [t,p,l,v] of notes(i))e.push([120*t,144+i,p,v],[Math.round(120*(t+l)),128+i,p,0]);track(e)}
+return URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:'audio/midi'}))}
+$('drag').ondragstart=e=>e.dataTransfer.setData('DownloadURL','audio/midi:'+$('drag').download+':'+url)
+$('save').onclick=()=>$('drag').click()
+$('all').onclick=()=>{let a=document.createElement('a');a.href=midi(parts());a.download=file('Session');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
+$('gen').onclick=()=>edit(generate,true);function fadeSelected(){
+let channel=channels[s.sel]
+if(playing&&channel){
+let now=ctx.currentTime
+channel.gain.setValueAtTime(1,now)
+channel.gain.linearRampToValueAtTime(0,now+.01)
+delete channels[s.sel]
+}
+}
+$('remove').onclick=()=>edit(()=>{
+fadeSelected()
+s.parts[s.sel]=null
+},true)
+$('fresh').onclick=()=>edit(()=>{s=defaults()})
+$('undo').onclick=()=>{stop();s=JSON.parse(historyList.pop());render()}
+let refreshEvents,channels={}
+function stop(){if(playing){playing=false;clearInterval(timer);bus.disconnect();$('play').textContent='▶ Play';draw()}}
+$('scope').onchange=()=>{stop();render()}
+$('play').onclick=async()=>{
+if(playing){stop();render();return}
+ctx??=new AudioContext();await ctx.resume();channels={};bus=ctx.createGain();bus.connect(ctx.destination);playing=true;$('play').textContent='■ Stop'
+let unit=15/s.bpm,len=16*s.bars*unit,events,through=-Infinity
+refreshEvents=()=>{
+events=($('scope').selectedIndex?[s.sel]:parts()).flatMap(i=>notes(i).map(n=>[...n,i])).sort((a,b)=>a[0]-b[0])
+// Keep notes already scheduled and resume with the first unscheduled onset.
+let cycle=Math.max(0,Math.floor((through-start)/len))
+next=cycle*events.length
+while(next<(cycle+1)*events.length && start+cycle*len+events[next%events.length][0]*unit<=through)next++
+}
+start=ctx.currentTime+.05;refreshEvents()
+function tick(){
+through=ctx.currentTime+.15
+while(events.length){let [t,p,l,v,i]=events[next%events.length],at=start+Math.floor(next/events.length)*len+t*unit
+if(at>through)break
+next++;if(at<ctx.currentTime-.05)continue
+let o=ctx.createOscillator(),g=ctx.createGain(),end=at+l*unit,peak=v*[.00065,.0014,.00075,.0008,.00045][i]
+o.type=['triangle','triangle','triangle','sine','sine'][i];o.frequency.value=440*2**((p-69)/12);if(!channels[i]){channels[i]=ctx.createGain();channels[i].connect(bus)}
+o.connect(g).connect(channels[i]);g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(peak,at+(i===4?.22:.006));g.gain.exponentialRampToValueAtTime(peak*[.12,.75,.55,.2,.9][i],end);g.gain.linearRampToValueAtTime(0,end+.04);o.start(at);o.stop(end+.05)}
+draw(Math.max(0,ctx.currentTime-start)%len/unit)}
+tick();timer=setInterval(tick,30)}
+window.onresize=()=>draw();render()
+</script></html>
